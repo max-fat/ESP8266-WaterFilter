@@ -8,6 +8,8 @@
 #include <Updater.h>
 #include <time.h>
 #include "web.h"
+#include "calibration.h"
+#include "network_policy.h"
 
 // NodeMCU: D5=GPIO14, D7=GPIO13, D3=GPIO0. ISR does no flash or heap work.
 constexpr uint8_t DRINK=14, DIST=13, BUTTON=0;
@@ -25,7 +27,9 @@ double pending[2]={0,0}, dayValue[2]={0,0};
 String currentDay; uint32_t calibrationStart[2]={0,0}; bool calibrationActive[2]={false,false};
 bool fsOK=false, dirty=false, apMode=false, updating=false, restoreMode=false;
 String otaError; bool otaComplete=false; uint32_t bootId;
-const char *FW_VERSION = "1.0.0";
+const char *FW_VERSION = "1.0.2";
+NetworkPolicy networkPolicy;
+uint32_t lastAPAttempt = 0; bool attemptedAP = false;
 void cors(){server.sendHeader("Access-Control-Allow-Origin", "*");server.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");server.sendHeader("Access-Control-Allow-Headers", "Content-Type");server.sendHeader("Access-Control-Allow-Private-Network", "true");}
 
 String dateOf(time_t t){ if(t<1700000000) return ""; struct tm tm; localtime_r(&t,&tm); char s[9]; strftime(s,sizeof(s),"%Y%m%d",&tm); return String(s); }
@@ -84,7 +88,13 @@ void setupRoutes(){
  server.on("/api/wifi",HTTP_POST,[]{lastActivity=millis();DynamicJsonDocument d(512);if(!parseBody(d))return err("Некорректный JSON");String s=d["ssid"]|"",p=d["password"]|"";if(s.length()<1||s.length()>32||p.length()>63)return err("Проверьте SSID и пароль");ssid=s;password=p;dirty=true;if(!saveState())return err("Ошибка сохранения");reply(200,"{\"ok\":true}");delay(200);ESP.restart();});
  server.on("/api/time",HTTP_POST,[]{lastActivity=millis();DynamicJsonDocument d(256);if(!parseBody(d))return err("Некорректный JSON");uint32_t t=d["epoch"]|0;if(t<1700000000)return err("Неверное время");timeval tv={(time_t)t,0};settimeofday(&tv,nullptr);advanceDay();dirty=true;if(!saveState())return err("Ошибка сохранения");reply(200,"{\"ok\":true}");});
  server.on("/api/replace",HTTP_POST,[]{lastActivity=millis();DynamicJsonDocument d(256);if(!parseBody(d))return err("Некорректный JSON");int i=d["index"]|-1;time_t now=time(nullptr);if(i<0||i>=6)return err("Неверная позиция");if(now<1700000000)return err("Сначала настройте время");collect(); DynamicJsonDocument h(1024);h["index"]=i;h["name"]=f[i].name;h["installed"]=(uint32_t)f[i].installed;h["removed"]=(uint32_t)now;h["litres"]=f[i].litres;h["limit"]=f[i].limit;String line;serializeJson(h,line);File file=LittleFS.open("/history.jsonl","a");if(!file)return err("Ошибка истории");size_t n=file.println(line);file.close();if(n<line.length())return err("Ошибка истории");f[i].litres=0;f[i].installed=now;dirty=true;if(!saveState())return err("Ошибка сохранения");reply(200,"{\"ok\":true}");});
- server.on("/api/calibration",HTTP_POST,[]{lastActivity=millis();DynamicJsonDocument d(256);if(!parseBody(d))return err("Некорректный JSON");int i=d["index"]|-1;String action=d["action"]|"";if(i<0||i>1)return err("Неверный датчик");collect();if(action=="start"){calibrationStart[i]=0;calibrationActive[i]=true;}else if(action=="finish"){if(!calibrationActive[i]||calibrationStart[i]<1||calibrationStart[i]>1000000)return err("Нет импульсов");ppl[i]=calibrationStart[i];calibrationActive[i]=false;dirty=true;if(!saveState())return err("Ошибка сохранения");}else if(action=="cancel")calibrationActive[i]=false;else return err("Неизвестная команда");reply(200,"{\"ok\":true}");});
+ server.on("/api/calibration",HTTP_POST,[]{lastActivity=millis();DynamicJsonDocument d(256);if(!parseBody(d))return err("Некорректный JSON");int i=d["index"]|-1;String action=d["action"]|"";if(i<0||i>1)return err("Неверный датчик");collect();if(action=="start"){calibrationStart[i]=0;calibrationActive[i]=true;}else if(action=="finish"){if(!calibrationActive[i]||calibrationStart[i]<1||calibrationStart[i]>1000000)return err("Нет импульсов");ppl[i]=calibrationStart[i];calibrationActive[i]=false;dirty=true;if(!saveState())return err("Ошибка сохранения");}else if(action=="manual"){
+  if(calibrationActive[i])return err("Сначала завершите или отмените калибровку наливом");
+  double value;
+  if(!parseManualCoefficient(d["value"],value))return err("Введите число от 0,001 до 1 000 000 имп./л");
+  double previous=ppl[i];ppl[i]=value;dirty=true;
+  if(!saveState()){ppl[i]=previous;dirty=true;return err("Ошибка сохранения");}
+ }else if(action=="cancel")calibrationActive[i]=false;else return err("Неизвестная команда");reply(200,"{\"ok\":true}");});
  server.on("/api/sleep",HTTP_POST,[]{lastActivity=millis();if(analogRead(A0)/1023.0<1.0)return err("Обнаружено внешнее питание: сон запрещён");collect();advanceDay();if(!saveDay()||!saveState())return err("Ошибка сохранения");reply(200,"{\"ok\":true}");delay(100);ESP.deepSleep(0);});
  server.on("/update",HTTP_POST,[]{cors();server.sendHeader("Connection","close");if(!otaComplete||otaError.length()||Update.hasError()){server.send(500,"text/plain; charset=utf-8",otaError.length()?otaError:"Ошибка записи прошивки");updating=false;return;}server.send(200,"text/plain","OK");delay(300);ESP.restart();},[]{HTTPUpload& u=server.upload();if(u.status==UPLOAD_FILE_START){lastActivity=millis();collect();advanceDay();updating=true;otaError="";otaComplete=false;if(restoreMode||!saveDay()||!saveState()){otaError="Не удалось сохранить данные перед обновлением";return;}WiFiUDP::stopAll();uint32_t max=(ESP.getFreeSketchSpace()-0x1000)&0xFFFFF000;if(!Update.begin(max))otaError="Недостаточно места для обновления";}else if(u.status==UPLOAD_FILE_WRITE){if(!otaError.length()&&Update.write(u.buf,u.currentSize)!=u.currentSize)otaError="Ошибка записи прошивки";}else if(u.status==UPLOAD_FILE_END){if(!otaError.length()){otaComplete=Update.end(true);if(!otaComplete)otaError="Ошибка проверки прошивки";}}else if(u.status==UPLOAD_FILE_ABORTED){Update.end();otaError="Загрузка прервана";updating=false;}});
  server.on("/api/backup",HTTP_GET,[]{collect();advanceDay();if(!saveDay()||!saveState())return err("Ошибка сохранения");server.setContentLength(CONTENT_LENGTH_UNKNOWN);server.send(200,"application/json; charset=utf-8","");server.sendContent("{\"version\":1,\"files\":{");Dir dir=LittleFS.openDir("/");bool first=true;while(dir.next()){String n="/"+dir.fileName();if(n!="/state.json"&&n!="/history.jsonl"&&!(n.length()==15&&n.startsWith("/d")&&n.endsWith(".json")))continue;File file=LittleFS.open(n,"r");if(!file)continue;if(!first)server.sendContent(",");first=false;DynamicJsonDocument key(256);key.set(n);String k;serializeJson(key,k);server.sendContent(k+":"); // Stream JSON string escaping without holding the whole history in RAM.
@@ -95,6 +105,41 @@ void setupRoutes(){
  server.on("/api/restore-finish",HTTP_POST,[]{lastActivity=millis();if(!restoreMode)return err("Восстановление не начато");reply(200,"{\"ok\":true}");delay(200);ESP.restart();});
  server.onNotFound([]{if(apMode){server.sendHeader("Location","http://192.168.4.1/",true);server.send(302,"text/plain","");}else server.send(404,"text/plain","Not found");});
 }
-void setup(){Serial.begin(115200);bootId=ESP.random();pinMode(DRINK,INPUT_PULLUP);pinMode(DIST,INPUT_PULLUP);pinMode(BUTTON,INPUT_PULLUP);attachInterrupt(digitalPinToInterrupt(DRINK),drinkISR,FALLING);attachInterrupt(digitalPinToInterrupt(DIST),distISR,FALLING);defaultsInit();fsOK=LittleFS.begin();if(fsOK)loadState(readFile("/state.json"));setenv("TZ",tz.c_str(),1);tzset();WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setSleepMode(WIFI_LIGHT_SLEEP);if(ssid.length()){WiFi.begin(ssid.c_str(),password.c_str());unsigned long started=millis();while(WiFi.status()!=WL_CONNECTED&&millis()-started<12000){collect();delay(20);}}
- if(WiFi.status()!=WL_CONNECTED){apMode=true;WiFi.mode(WIFI_AP_STA);WiFi.softAP("WaterFilter-Setup");dns.start(53,"*",WiFi.softAPIP());}else{MDNS.begin("waterfilter");configTime(tz.c_str(),"pool.ntp.org","time.nist.gov");}setupRoutes();server.begin();lastActivity=lastSave=millis();}
-void loop(){collect();if(apMode)dns.processNextRequest();server.handleClient();if(!apMode)MDNS.update();advanceDay();unsigned long now=millis();if(!restoreMode&&!updating&&dirty&&now-lastSave>=30000){saveDay();saveState();}if(sleepMinutes&&!apMode&&!restoreMode&&!updating&&!calibrationActive[0]&&!calibrationActive[1]&&analogRead(A0)==1023&&now-lastActivity>=sleepMinutes*60000UL){collect();advanceDay();if(saveDay()&&saveState())ESP.deepSleep(0);}yield();}
+// Reconcile STA/AP state continuously: a late STA connection must shut down the portal.
+void updateNetwork(){
+  bool connected=WiFi.status()==WL_CONNECTED;
+  uint8_t actions=networkPolicy.update(connected,ssid.length()>0,apMode,millis());
+  if(actions & NetworkPolicy::Disconnected){MDNS.end();Serial.println(F("Wi-Fi disconnected; retrying"));}
+  if(actions & NetworkPolicy::StopAP){
+    bool stopped=WiFi.softAPdisconnect(true);
+    if(!stopped)stopped=WiFi.mode(WIFI_STA);
+    if(stopped){dns.stop();apMode=false;Serial.println(F("Setup AP stopped"));}
+  }
+  if(actions & NetworkPolicy::Connected){
+    MDNS.begin("waterfilter");configTime(tz.c_str(),"pool.ntp.org","time.nist.gov");
+    Serial.print(F("Wi-Fi connected: "));Serial.println(WiFi.localIP());
+  }
+  if(actions & NetworkPolicy::StartAP){
+    uint32_t now=millis();
+    if(!attemptedAP || uint32_t(now-lastAPAttempt)>=2000){
+      attemptedAP=true;lastAPAttempt=now;
+      if(WiFi.status()!=WL_CONNECTED && WiFi.mode(WIFI_AP_STA)){
+        // Enabling AP_STA itself enables the AP interface, even if STA connects now.
+        // Mark it immediately so the next reconciliation can always shut it off.
+        apMode=true;
+        if(WiFi.status()!=WL_CONNECTED){
+          if(WiFi.softAP("WaterFilter-Setup")){
+            if(!dns.start(53,"*",WiFi.softAPIP()))Serial.println(F("Captive DNS failed; open 192.168.4.1"));
+            Serial.println(F("Setup AP started"));
+          }else{
+            Serial.println(F("Setup AP failed"));
+            if(WiFi.mode(WIFI_STA))apMode=false;
+          }
+        }
+      }
+    }
+  }
+}
+void setup(){Serial.begin(115200);bootId=ESP.random();pinMode(DRINK,INPUT_PULLUP);pinMode(DIST,INPUT_PULLUP);pinMode(BUTTON,INPUT_PULLUP);attachInterrupt(digitalPinToInterrupt(DRINK),drinkISR,FALLING);attachInterrupt(digitalPinToInterrupt(DIST),distISR,FALLING);defaultsInit();fsOK=LittleFS.begin();if(fsOK)loadState(readFile("/state.json"));setenv("TZ",tz.c_str(),1);tzset();WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setSleepMode(WIFI_LIGHT_SLEEP);WiFi.setAutoReconnect(true);if(ssid.length())WiFi.begin(ssid.c_str(),password.c_str());else WiFi.disconnect(false,true);
+ setupRoutes();server.begin();lastActivity=lastSave=millis();updateNetwork();}
+void loop(){collect();updateNetwork();if(apMode)dns.processNextRequest();server.handleClient();if(WiFi.status()==WL_CONNECTED)MDNS.update();advanceDay();unsigned long now=millis();if(!restoreMode&&!updating&&dirty&&now-lastSave>=30000){saveDay();saveState();}if(sleepMinutes&&!apMode&&!restoreMode&&!updating&&!calibrationActive[0]&&!calibrationActive[1]&&analogRead(A0)==1023&&now-lastActivity>=sleepMinutes*60000UL){collect();advanceDay();if(saveDay()&&saveState())ESP.deepSleep(0);}yield();}
