@@ -24,6 +24,7 @@ jobs:
       - run: pio run -e nodemcuv2
       - run: g++ -std=c++11 -I.pio/libdeps/nodemcuv2/ArduinoJson/src -Isrc tests/calibration.cpp -o /tmp/calibration-test && /tmp/calibration-test
       - run: g++ -std=c++11 -Isrc tests/network_policy.cpp -o /tmp/network-policy-test && /tmp/network-policy-test
+      - run: g++ -std=c++11 -Isrc tests/civil_time.cpp -o /tmp/civil-time-test && /tmp/civil-time-test
       - run: cp .pio/build/nodemcuv2/firmware.bin docs/firmware.bin
       - name: Record published firmware provenance
         run: |
