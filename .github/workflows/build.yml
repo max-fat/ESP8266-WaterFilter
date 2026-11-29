@@ -1,0 +1,41 @@
+name: Build firmware and publish Pages
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node tests/ui.js
+      - run: node tests/scanner.js
+      - run: pip install platformio
+      - run: pio run -e nodemcuv2
+      - run: cp .pio/build/nodemcuv2/firmware.bin docs/firmware.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: waterfilter-firmware
+          path: docs/firmware.bin
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: docs
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

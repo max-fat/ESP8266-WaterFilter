@@ -1,0 +1,16 @@
+WaterFilter firmware — сборка 2026-11-29 UTC
+Файл: firmware.bin
+Плата: NodeMCU 1.0 (ESP-12E), ESP8266, 4 МБ flash, режим DIO, 40 МГц
+Разметка: eagle.flash.4m1m.ld (1 МБ LittleFS)
+Размер: 413872 байт
+SHA-256: 033657ac3e213bbb3d5f46c20ba7dd37d9f70acef7652600d17871ba3bd8ce3d
+PlatformIO platform-espressif8266: 4.2.1, commit 6ee41e971e3834667d41ffc6839eb392ec611ad5
+Arduino ESP8266 core: 3.1.2, commit 210897ef83305496947c4e73c937bab52a33cb48
+ArduinoJson: 6.21.5, commit 40ee05c065ce248192c47eb37af7a70a6935dfa6
+Компилятор: GCC 10.3.0, сборка esp-quick-toolchain 220621.
+Компилятор для этой локальной сборки взят из стороннего зеркала
+https://github.com/Gandalf20/ESP8266-3.1.2/tree/8c2333b3ec0150bc4a91fbed68ac75594f53d861/esp8266/xtensa-lx106-elf-gcc
+из-за недоступности реестра PlatformIO. Независимая проверка происхождения
+бинарных файлов компилятора не проводилась. Для обычной воспроизводимой сборки
+используйте pio run и зависимости из официального реестра PlatformIO.
+Тестов на реальном устройстве не проводилось.
