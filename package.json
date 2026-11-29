@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "scripts": {
+    "build:flasher": "node tools/build_flasher.js",
+    "test": "node tests/ui.js && node tests/calibration-ui.js && node tests/scanner.js && node tests/flash-ui.js && node tests/version.js"
+  },
+  "devDependencies": {
+    "crypto-js": "4.2.0",
+    "esbuild": "0.25.5",
+    "esptool-js": "0.7.1"
+  }
+}

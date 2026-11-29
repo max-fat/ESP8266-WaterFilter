@@ -16,11 +16,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: node tests/ui.js
-      - run: node tests/scanner.js
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:flasher
+      - run: git diff --exit-code -- docs/js/flasher.js docs/js/flasher.js.LEGAL.txt
       - run: pip install platformio
       - run: pio run -e nodemcuv2
+      - run: g++ -std=c++11 -I.pio/libdeps/nodemcuv2/ArduinoJson/src -Isrc tests/calibration.cpp -o /tmp/calibration-test && /tmp/calibration-test
+      - run: g++ -std=c++11 -Isrc tests/network_policy.cpp -o /tmp/network-policy-test && /tmp/network-policy-test
       - run: cp .pio/build/nodemcuv2/firmware.bin docs/firmware.bin
+      - name: Record published firmware provenance
+        run: |
+          {
+            echo "WaterFilter $(node -p "require('./docs/manifest.json').version"): build from $GITHUB_SHA (GitHub Actions)"
+            echo "Board: NodeMCU 1.0 (ESP-12E), 4 MB flash, DIO, 40 MHz; LittleFS 1 MB"
+            echo "Platform: espressif8266@4.2.1; ArduinoJson: 6.21.5"
+            echo "Size: $(wc -c < docs/firmware.bin) bytes"
+            sha256sum docs/firmware.bin
+          } > docs/build-info.txt
       - uses: actions/upload-artifact@v4
         with:
           name: waterfilter-firmware

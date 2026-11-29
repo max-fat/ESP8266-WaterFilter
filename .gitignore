@@ -1,3 +1,4 @@
 .pio/
 .vscode/
 lib/ArduinoJson
+node_modules/
