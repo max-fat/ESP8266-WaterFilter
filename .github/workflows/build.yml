@@ -28,7 +28,7 @@ jobs:
       - name: Record published firmware provenance
         run: |
           {
-            echo "WaterFilter: build from $GITHUB_SHA (GitHub Actions)"
+            echo "WaterFilter $(node -p "require('./docs/manifest.json').version"): build from $GITHUB_SHA (GitHub Actions)"
             echo "Board: NodeMCU 1.0 (ESP-12E), 4 MB flash, DIO, 40 MHz; LittleFS 1 MB"
             echo "Platform: espressif8266@4.2.1; ArduinoJson: 6.21.5"
             echo "Size: $(wc -c < docs/firmware.bin) bytes"

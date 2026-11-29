@@ -27,7 +27,7 @@ double pending[2]={0,0}, dayValue[2]={0,0};
 String currentDay; uint32_t calibrationStart[2]={0,0}; bool calibrationActive[2]={false,false};
 bool fsOK=false, dirty=false, apMode=false, updating=false, restoreMode=false;
 String otaError; bool otaComplete=false; uint32_t bootId;
-const char *FW_VERSION = "1.0.2";
+const char *FW_VERSION = "1.0.3";
 NetworkPolicy networkPolicy;
 uint32_t lastAPAttempt = 0; bool attemptedAP = false;
 void cors(){server.sendHeader("Access-Control-Allow-Origin", "*");server.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");server.sendHeader("Access-Control-Allow-Headers", "Content-Type");server.sendHeader("Access-Control-Allow-Private-Network", "true");}
@@ -69,7 +69,7 @@ void advanceDay(){String today=dateOf(time(nullptr));if(today.isEmpty())return;
 void reply(int code,const String& s){server.send(code,"application/json; charset=utf-8",s);}
 void err(const char* s){DynamicJsonDocument d(256);d["error"]=s;String o;serializeJson(d,o);reply(400,o);}
 bool parseBody(JsonDocument& d){return !deserializeJson(d,server.arg("plain"));}
-void sendStatus(){advanceDay();DynamicJsonDocument d(8192);stateJson(d,false);time_t now=time(nullptr);d["now"]=dateTime(now);d["epoch"]=(uint32_t)now;d["ip"]=WiFi.localIP().toString();d["ap"]=apMode;d["fsOK"]=fsOK;int raw=analogRead(A0);d["adcVoltage"]=raw/1023.0;d["batteryVoltage"]=raw/1023.0*adcScale;d["externalPower"]=raw/1023.0<1.0; // threshold defined as measured A0 voltage
+void sendStatus(){advanceDay();DynamicJsonDocument d(8192);stateJson(d,false);time_t now=time(nullptr);d["fw"]=FW_VERSION;d["now"]=dateTime(now);d["epoch"]=(uint32_t)now;d["ip"]=WiFi.localIP().toString();d["ap"]=apMode;d["fsOK"]=fsOK;int raw=analogRead(A0);d["adcVoltage"]=raw/1023.0;d["batteryVoltage"]=raw/1023.0*adcScale;d["externalPower"]=raw/1023.0<1.0; // threshold defined as measured A0 voltage
  JsonArray cal=d.createNestedArray("calibration");noInterrupts();uint32_t c0=ticks[0],c1=ticks[1];interrupts();(void)c0;(void)c1;
  for(int i=0;i<2;i++){JsonObject o=cal.createNestedObject();o["active"]=calibrationActive[i];o["pulses"]=calibrationStart[i];}
  String s;serializeJson(d,s);reply(200,s);}

@@ -15,7 +15,8 @@ const sandbox={document,console,Date,Math,String,Number,Object,Array,JSON,RegExp
   devicePixelRatio:1,setInterval(){},setTimeout(){},clearTimeout(){},fetch:()=>new Promise(()=>{}),confirm:()=>true};
 vm.createContext(sandbox);vm.runInContext(js,sandbox);
 vm.runInContext(`state={epoch:1700000000,now:'',ap:false,day0:0,day1:0,batteryVoltage:3,adcVoltage:.7,externalPower:true,fsOK:true,
-  filters:[],calibration:[{active:false,pulses:0},{active:false,pulses:0}],ppl0:450,ppl1:600};render()`,sandbox);
+  fw:'1.2.3',filters:[],calibration:[{active:false,pulses:0},{active:false,pulses:0}],ppl0:450,ppl1:600};render()`,sandbox);
+assert.equal(element('deviceVersion').textContent,'1.2.3');
 assert.equal(element('calValue0').value,'450');assert.equal(element('calValue1').value,'600');
 let apHidden; element('apnote').classList.toggle=(name,hidden)=>{if(name==='hidden')apHidden=hidden};
 vm.runInContext('state.ap=true;render()',sandbox);assert.equal(apHidden,false);
