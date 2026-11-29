@@ -14,7 +14,8 @@
  * только пока «свежо» действие пользователя, а скачивание 300 КБ по медленной
  * сети этот запас съедает. Поэтому страница сначала получает port, потом файл.
  */
-import { ESPLoader, Transport } from "esptool-js";
+import { Transport } from "esptool-js";
+import { WaterFilterLoader } from "./esp8266-loader.mjs";
 import CryptoJS from "crypto-js";
 
 /* Наша прошивка собрана под 4 МБ flash (раскладка eagle.flash.4m1m.ld). */
@@ -63,7 +64,7 @@ async function flash({ data, port, baudrate = 921600, onLog = () => {}, onProgre
     writeLine(line) { if (line) onLog(String(line)); },
     write(line) { if (line) onLog(String(line)); },
   };
-  const loader = new ESPLoader({ transport, baudrate, terminal });
+  const loader = new WaterFilterLoader({ transport, baudrate, terminal });
 
   let ok = false;
   try {
@@ -78,9 +79,9 @@ async function flash({ data, port, baudrate = 921600, onLog = () => {}, onProgre
     try {
       detected = await loader.detectFlashSize();
     } catch (e) {
-      throw new Error("Не удалось определить размер flash. Проверьте соединение и повторите попытку.");
+      throw new Error("Не удалось прочитать Flash ID: " + (e && e.message ? e.message : String(e)) + ". Проверьте питание, USB-кабель и соединения.");
     }
-    if (!detected || !FLASH_SIZES[detected]) throw new Error("Не удалось определить размер flash: " + detected);
+    if (!detected || !FLASH_SIZES[detected]) throw new Error("Не удалось определить размер flash по Flash ID. Проверьте питание, USB-кабель и подключение SPI-памяти.");
     if (detected) {
       const bytes = FLASH_SIZES[detected];
       onLog("Flash: " + detected);

@@ -2,7 +2,7 @@
   "private": true,
   "scripts": {
     "build:flasher": "node tools/build_flasher.js",
-    "test": "node tests/ui.js && node tests/calibration-ui.js && node tests/scanner.js && node tests/flash-ui.js && node tests/version.js"
+    "test": "node tests/ui.js && node tests/calibration-ui.js && node tests/scanner.js && node tests/flash-ui.js && node tests/version.js && node tests/esp8266-loader.mjs"
   },
   "devDependencies": {
     "crypto-js": "4.2.0",
